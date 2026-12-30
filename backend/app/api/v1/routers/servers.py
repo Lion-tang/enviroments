@@ -1,11 +1,13 @@
 import json
 import httpx
 from datetime import datetime
+from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.auth import get_current_user
 from app.core.audit_log import write_server_log
+from app.core.detail_fetch import fetch_server_details
 from app.models.server import Server
 from app.models.server_favorite import ServerFavorite
 from app.api.v1.schemas import (
@@ -82,6 +84,13 @@ def list_servers(
 @router.post("/status/batch")
 def check_status_batch(payload: BatchStatusRequest, db: Session = Depends(get_db)):
     return check_server_statuses(db, payload.server_ids)
+
+
+@router.post("/detail/batch")
+def fetch_detail_batch(payload: Optional[BatchStatusRequest] = None, db: Session = Depends(get_db)):
+    """一键采集服务器信息；不传 server_ids 时采集全部服务器。"""
+    server_ids = payload.server_ids if payload else None
+    return fetch_server_details(db, server_ids)
 
 
 @router.post("/{server_id}/occupy", response_model=ServerResponse)
