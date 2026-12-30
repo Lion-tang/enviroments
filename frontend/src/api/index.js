@@ -53,6 +53,9 @@ export const servers = {
   fetchDetail: (id, refresh = false) =>
     api.get(`/servers/${id}/detail`, { params: { refresh } }).then(r => r.data),
 
+  fetchDetailBatch: (serverIds = null) =>
+    api.post('/servers/detail/batch', { server_ids: serverIds }, { timeout: 600000 }).then(r => r.data),
+
   favorite: (id) => api.post(`/servers/${id}/favorite`).then(r => r.data),
 
   unfavorite: (id) => api.delete(`/servers/${id}/favorite`).then(r => r.data),
