@@ -16,6 +16,23 @@
           <el-icon><Connection /></el-icon> 重新生成拓扑图
         </el-button>
       </el-tooltip>
+      <el-tooltip content="一键 SSH 重新采集所有服务器信息" placement="top">
+        <el-button
+          type="warning"
+          plain
+          :loading="collectingAll"
+          @click="collectAllServerInfo(false)"
+        >
+          <el-icon><Refresh /></el-icon> 采集所有服务器
+        </el-button>
+      </el-tooltip>
+      <el-tooltip content="每 1 小时自动采集所有服务器信息并刷新拓扑" placement="top">
+        <span class="auto-refresh-toggle">
+          <el-switch v-model="autoRefreshEnabled" />
+          <span class="auto-refresh-text">每小时自动刷新</span>
+        </span>
+      </el-tooltip>
+      <el-tag v-if="lastCollectAt" type="info">上次采集 {{ collectedAtLabel() }}</el-tag>
       <el-select
         v-model="selectedPci"
         placeholder="按 PCI 设备筛选"
@@ -173,7 +190,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Connection, Refresh } from '@element-plus/icons-vue'
-import { topology as topologyApi } from '../api/index.js'
+import { servers as serversApi, topology as topologyApi } from '../api/index.js'
 import ServerDetail from '../components/ServerDetail.vue'
 import SwitchDetail from '../components/SwitchDetail.vue'
 import {
@@ -195,6 +212,12 @@ const selectedNodeId = ref(null)
 const activeServerId = ref(null)
 const activeSwitchId = ref(null)
 const selectedPci = ref('')
+
+const collectingAll = ref(false)
+const autoRefreshEnabled = ref(true)
+const lastCollectAt = ref(null)
+let autoRefreshTimer = null
+const AUTO_REFRESH_MS = 60 * 60 * 1000
 
 const canvasRef = ref(null)
 const scrollbarRef = ref(null)
@@ -720,17 +743,56 @@ function discoverSelectedServer() {
   return discoverLinks(serverIds)
 }
 
+async function collectAllServerInfo(auto = false) {
+  if (collectingAll.value) return
+  collectingAll.value = true
+  try {
+    const result = await serversApi.fetchDetailBatch(null)
+    lastCollectAt.value = new Date()
+    if (!auto) {
+      ElMessage.success(`服务器信息采集完成：成功 ${result.fetched} 台，失败 ${result.errors} 台`)
+    }
+    await loadTopology()
+  } catch (error) {
+    if (!auto) ElMessage.error(error.response?.data?.detail || '采集服务器信息失败')
+  } finally {
+    collectingAll.value = false
+  }
+}
+
+function collectedAtLabel() {
+  if (!lastCollectAt.value) return ''
+  return lastCollectAt.value.toLocaleTimeString('zh-CN', { hour12: false })
+}
+
+function stopAutoRefresh() {
+  if (autoRefreshTimer) {
+    clearInterval(autoRefreshTimer)
+    autoRefreshTimer = null
+  }
+}
+
+function startAutoRefresh() {
+  stopAutoRefresh()
+  if (!autoRefreshEnabled.value) return
+  autoRefreshTimer = setInterval(() => collectAllServerInfo(true), AUTO_REFRESH_MS)
+}
+
+watch(autoRefreshEnabled, startAutoRefresh)
+
 onMounted(() => {
   window.addEventListener('mousemove', onWindowMouseMove)
   window.addEventListener('mouseup', onWindowMouseUp)
   window.addEventListener('resize', updateScrollbar)
   loadTopology()
+  startAutoRefresh()
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('mousemove', onWindowMouseMove)
   window.removeEventListener('mouseup', onWindowMouseUp)
   window.removeEventListener('resize', updateScrollbar)
+  stopAutoRefresh()
 })
 </script>
 
@@ -746,6 +808,15 @@ onBeforeUnmount(() => {
   gap: 12px;
   align-items: center;
   flex-wrap: wrap;
+}
+
+.auto-refresh-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  white-space: nowrap;
 }
 
 .topology-layout {
